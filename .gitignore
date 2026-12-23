@@ -1,0 +1,17 @@
+/build/
+/CMakeUserPresets.json
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+Testing/
+.cache/
+.vs/
+*.obj
+*.o
+*.pdb
+*.exe
+*.log
+*.bundle

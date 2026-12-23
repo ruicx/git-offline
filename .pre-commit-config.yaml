@@ -1,0 +1,43 @@
+exclude: ^(build|third_party)/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+    - id: trailing-whitespace
+    - id: end-of-file-fixer
+    - id: check-yaml
+    - id: check-json
+      exclude: ^(\.vscode/|\.devcontainer.*\.json|.*\.jsonc)$
+    - id: check-toml
+    - id: mixed-line-ending
+    - id: detect-private-key
+    - id: check-merge-conflict
+    - id: check-shebang-scripts-are-executable
+    - id: check-symlinks
+    - id: check-added-large-files
+      args: [--maxkb=100]
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v21.1.8
+    hooks:
+      - id: clang-format
+        types_or: [c, c++, objective-c]
+        args: ['--style=file']
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: v3.1.0
+    hooks:
+      - id: prettier
+        types_or: [json]
+  - repo: https://github.com/BlankSpruce/gersemi-pre-commit
+    rev: 0.30.0
+    hooks:
+      - id: gersemi
+        args: [--in-place]
+        exclude: ^(third_party|build)/
+  - repo: local
+    hooks:
+      - id: git-offline-include-guards
+        name: git-offline include guard conventions
+        entry: bash ./scripts/commit_hooks/check_include_guards.sh
+        language: system
+        files: '\.h$'
+        exclude: ^(third_party|build)/
