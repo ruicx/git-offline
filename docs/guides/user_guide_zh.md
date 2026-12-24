@@ -1,0 +1,129 @@
+# git-offline 二进制版使用指南
+
+[English](user_guide.md)
+
+拿到程序后，两端都需要安装 Git。无需下载项目源码或安装编译器。**内网用户完成第 1 节后直接看第 3 节**，不要初始化介质或开启写入。
+
+当前版本只发布完整 SHA-1 工作仓库的本地 `main` 分支，支持快进更新和递归子模块。请先用可丢弃的本地目录演练。介质格式仍在试验，真实光盘、断电恢复和系统级只读保护尚未验收。两端请使用同一版程序，保留源仓库和备份。
+
+## 1. 两端各安装一次
+
+把程序复制到本机，例如 `C:\Tools\git-offline\bin`。若只收到两个程序，放进同一目录即可。
+
+| Windows 文件 | 用途 |
+| --- | --- |
+| `git-offline.exe` | 执行 `git offline` 命令 |
+| `git-remote-offline.exe` | 由 Git 自动调用，读取和发布 `offline::` 地址 |
+
+在 PowerShell 中把**含两个程序的目录**加入当前窗口的 PATH，再检查能否找到它们。
+
+```powershell
+$env:Path = "C:\Tools\git-offline\bin;$env:Path"
+git --version
+Get-Command git-offline, git-remote-offline
+git offline -h
+```
+
+确认显示两个程序的预期路径，帮助中有 `media`、`clone`、`submodule`、`push`、`pull`。换窗口后需重新设置 PATH，或将该目录加入用户环境变量并重新打开终端。Linux 使用对应的无扩展名程序，确保两者可执行，运行 `export PATH="/opt/git-offline/bin:$PATH"` 后检查 `git offline -h`。
+
+下文以已存在的介质根目录 `E:/` 和项目 `infra/demo` 为例。地址 `offline::E:/infra/demo` 由协议、介质根目录、命名空间和仓库名组成。无需创建 `infra/demo` 文件夹。用本地目录演练时，将所有 `E:/` 换成例如 `D:/transfer/`。工作仓库和程序放在介质之外。
+
+## 2. 外网发布
+
+### 首次准备
+
+仅在外网的专用 PowerShell 窗口执行。第一行将全局 Git 配置临时指向本机空文件，窗口内原有的用户级 Git 配置也会暂时不可见。请先在平时的窗口完成代码提交，发布完关闭这个专用窗口。
+
+```powershell
+$env:GIT_CONFIG_GLOBAL = (New-TemporaryFile).FullName
+git config --global offline.allowWrite true
+```
+
+首次使用一张新介质时执行一次初始化。已有 `git-offline/` 的介质直接复用。每个项目首次使用时，在其工作仓库中添加名为 `disc` 的远程地址。
+
+```powershell
+git offline media init E:/
+Set-Location D:/work/demo
+git remote add disc offline::E:/infra/demo
+```
+
+### 每次发布
+
+在外网仓库执行。换了窗口先重新设置 PATH 和临时写权限。确认 `main` 上的提交及其可达历史允许传入内网。未提交文件、其他分支、独立权重和 Git LFS 外部对象不会随之传输。
+
+```powershell
+git log -1 --oneline main
+git offline media status E:/
+git offline push disc main --dry-run
+```
+
+预览只在本机打包。确认容量足够并为文件系统和元数据留出余量，再执行发布和校验。每次只使用一个写入进程。
+
+```powershell
+git offline push disc main
+git offline media verify E:/
+git offline media list E:/
+```
+
+看到 `Verified` 且列表中的 `infra/demo` 提交与本地 `git rev-parse main` 一致后再交接。重复发布同一版本且覆盖范围不变时显示 `Everything up-to-date`。使用光盘时等系统完成写入并安全弹出，在读端重新校验。
+
+- **旧依赖缺失**。默认会检查过去提交中的子模块，包括已删除的依赖。优先补齐本地对象。如只需保证本次发布点可检出，预览和推送均加 `--tips-only`。这仍保留主仓库历史，但早期依赖可能不齐。依赖补齐后，可再次执行不带该选项的增强推送。
+- **限制写入量**。可在专用窗口执行 `git config --global offline.maxPushSize 100M`。核对预览后加 `--allow-large` 仅放行本次大小限制，仍会检查写权限和可用空间。
+
+## 3. 内网读取
+
+使用未开启写入权限的窗口。不要执行 `media init`。需要强制只读时由系统限制写入。先检查介质并记下项目名称和提交。
+
+```powershell
+git offline media verify E:/
+git offline media list E:/
+```
+
+校验失败就停止交接并保留现有仓库，交由外网检查或重新制作介质。校验能发现数据损坏，不能认证发布者或自动修复数据。
+
+### 新建仓库和更新已有仓库，二选一
+
+**新建仓库**。目标目录应为空或尚未创建。克隆会递归检出固定版本的依赖，离线地址名为 `origin`。
+
+```powershell
+git offline clone offline::E:/infra/demo D:/work/demo
+Set-Location D:/work/demo
+git remote -v
+```
+
+以后收到更新，在该仓库运行 `git offline pull origin main`。
+
+**已有内网仓库**。保留原有的 Forgejo `origin`，首次添加 `disc`。如果已经配置过，跳过 `remote add`。先确认当前分支是要接收更新的分支，并保存本地修改。
+
+```powershell
+Set-Location D:/work/demo
+git remote -v
+git remote add disc offline::E:/infra/demo
+git status -sb
+git offline pull disc main
+```
+
+### 更新策略和结果检查
+
+`main` 是介质上的来源分支，更新会集成到**当前本地分支**。按情况选择一条命令。新克隆的用户把 `disc` 换成 `origin`。
+
+| 情况 | 命令 |
+| --- | --- |
+| 默认只允许快进，分叉时停止 | `git offline pull disc main` |
+| 个人分支上有未共享的业务提交，需重放到新版框架上 | `git offline pull --rebase disc main` |
+| 已共享的分支，团队允许合并 | `git offline pull --no-rebase disc main` |
+
+更新后运行 `git status -sb` 和 `git submodule status --recursive`。子模块行首的空格表示版本匹配。若出现 `-`、`+` 或 `U`，分别检查是否尚未初始化、版本不匹配或有冲突。变基或合并后，本地 HEAD 可能与介质提交不同。工具不会自动推送到内网 Forgejo。
+
+## 4. 常见问题
+
+| 现象 | 处理 |
+| --- | --- |
+| 找不到命令或 remote helper | 检查 PATH 是否指向含两个程序的目录。查看帮助用 `git offline -h`。 |
+| 盘符变成 F | 在工作仓库执行 `git remote set-url disc offline::F:/infra/demo`。先用 `git remote -v` 确认名称，勿改动已有的 Forgejo 地址。 |
+| `Read-only mode` | 内网保持只读。外网检查是否在已授权的专用窗口中操作。 |
+| 主仓库变基冲突 | 查看 `git status`，解决冲突并暂存后执行 `git rebase --continue`，或用 `git rebase --abort` 取消。完成集成后再更新子模块。 |
+| `Main integrated` 或子模块有本地修改 | 主仓库已完成集成。保存子模块修改或补齐依赖后执行 `git offline submodule update --from disc`，无需重复拉取。 |
+| 多个离线来源 | 用 `--from disc` 明确指定子模块来源。只有一个时可以直接执行 `git offline submodule update`。 |
+
+子模块按父仓库索引固定的提交检出，处于分离 HEAD 状态。手工切换主仓库版本后也可单独运行子模块更新。当前版本尚不支持多分支发布、独立依赖寻址、快照和自动修复。

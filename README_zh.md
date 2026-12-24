@@ -1,5 +1,7 @@
 # git-offline
 
+[二进制版使用指南](docs/guides/user_guide_zh.md)
+
 [English](README.md) · [需求](docs/requirements.md) · [架构](docs/architecture.md)
 
 当前原型通过本地目录传输全量及增量 Bundle。请使用可丢弃的测试目录。盘上格式尚未稳定，尚未验证真实光盘、中断恢复或系统级只读保护。

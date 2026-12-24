@@ -1,5 +1,7 @@
 # git-offline
 
+[Using prebuilt binaries](docs/guides/user_guide.md)
+
 [中文](README_zh.md) · [Requirements](docs/requirements.md) · [Architecture](docs/architecture.md)
 
 This experimental Git transport appends full and incremental bundles to a

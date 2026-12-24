@@ -26,6 +26,12 @@ endforeach()
 
 add_subdirectory(src)
 
+# Ship both user guides with the command-line binaries
+install(
+  FILES docs/guides/user_guide.md docs/guides/user_guide_zh.md
+  DESTINATION docs
+)
+
 # Exercise the installed Git protocol in an isolated repository
 include(CTest)
 if(BUILD_TESTING)
