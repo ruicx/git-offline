@@ -5,7 +5,7 @@
 # Usage: add_subdirectory(src)
 # =============================================================================
 
-add_library(offline_core STATIC git.cc media.cc)
+add_library(offline_core STATIC git.cc media.cc submodules.cc)
 target_compile_features(offline_core PUBLIC cxx_std_17)
 target_include_directories(
   offline_core

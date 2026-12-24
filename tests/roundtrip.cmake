@@ -6,39 +6,7 @@
 # =============================================================================
 
 cmake_minimum_required(VERSION 3.21)
-# Keep each run independent of other repositories and user settings
-string(RANDOM LENGTH 12 run_id)
-set(root "${CMAKE_CURRENT_BINARY_DIR}/offline-${run_id}")
-file(MAKE_DIRECTORY "${root}/source" "${root}/test media")
-set(ENV{GIT_CONFIG_GLOBAL} "${root}/gitconfig")
-set(ENV{GIT_CONFIG_NOSYSTEM} 1)
-set(ENV{GIT_TERMINAL_PROMPT} 0)
-# Let Git discover both local executables
-if(WIN32)
-  set(ENV{PATH} "${BIN};$ENV{PATH}")
-else()
-  set(ENV{PATH} "${BIN}:$ENV{PATH}")
-endif()
-
-# Require the expected outcome from each Git command
-function(run dir expect)
-  execute_process(
-    COMMAND "${GIT}" ${ARGN}
-    WORKING_DIRECTORY "${root}/${dir}"
-    RESULT_VARIABLE result
-    OUTPUT_VARIABLE out
-    ERROR_VARIABLE err
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    TIMEOUT 30
-  )
-  if(
-    (expect AND NOT result STREQUAL "0")
-    OR (NOT expect AND result STREQUAL "0")
-  )
-    message(FATAL_ERROR "[roundtrip] ${ARGN} returned ${result}: ${out} ${err}")
-  endif()
-  set(output "${out}" PARENT_SCOPE)
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/support.cmake")
 
 # Exercise first publication and repeat pushes
 set(url "offline::${root}/test media/team/demo")
@@ -55,7 +23,10 @@ run(source ON commit -m first)
 run(source ON rev-parse HEAD)
 set(base "${output}")
 run(source ON remote add disc "${url}")
-run(source ON push disc main)
+run(source ON config --global offline.maxPushSize 1)
+run(source OFF push disc main)
+run(source ON offline push disc main --allow-large)
+run(source ON config --global --unset offline.maxPushSize)
 run(source ON push disc main)
 file(WRITE "${root}/source/framework.txt" "v2")
 run(source ON commit -am second)
@@ -103,6 +74,25 @@ if(NOT output STREQUAL expected)
 endif()
 run(. ON clone "${url}" fresh)
 run(fresh ON fsck --full)
+# Incomplete write attempts are invisible until their completion marker exists
+file(
+  MAKE_DIRECTORY
+    "${root}/test media/git-offline/repositories/team/demo/txn-incomplete"
+)
+file(
+  WRITE
+    "${root}/test media/git-offline/repositories/team/demo/txn-incomplete/published.json"
+  "{"
+)
+run(. ON offline media list "${root}/test media")
+if(NOT output MATCHES "team/demo ${expected}")
+  message(
+    FATAL_ERROR
+    "[roundtrip] Missing published main after interrupted write"
+  )
+endif()
+run(. ON offline media status "${root}/test media")
+run(. ON offline media verify "${root}/test media")
 
 # Exercise incomplete media before allowing remote-tracking updates
 run(source ON config --global offline.allowWrite true)
@@ -119,3 +109,4 @@ run(fresh ON rev-parse origin/main)
 if(NOT output STREQUAL expected)
   message(FATAL_ERROR "[roundtrip] Damaged fetch advanced origin/main")
 endif()
+run(. OFF offline media verify "${root}/test media")

@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "git.h"
 #include "media.h"
 
 namespace {
@@ -63,6 +64,7 @@ int main(int argc, char** argv) {
 #endif
   if (argc != 3) return 2;
   try {
+    git_offline::OfflineOnly();
     Serve(std::filesystem::path(argv[2]));
   } catch (const std::exception& e) {
     std::cerr << "git-remote-offline: " << e.what() << '\n';

@@ -17,19 +17,40 @@ cmake --install build/dev --config RelWithDebInfo --prefix build/install
 
 将 `build/install/bin` 加入 PATH，让 Git 找到两个程序。
 
-## 试用原型
+## 外网发布
 
-使用完整的 SHA-1 测试仓库，当前分支为 `main`，历史中不含子模块。在仓库外准备空目录。以下 PowerShell 示例将写权限设置隔离在当前窗口的临时 Git 配置里，读端请另开窗口。
+从完整的 SHA-1 工作仓库发布本地 `main`，提前在仓库外准备空目录。下面的 PowerShell 示例只在当前窗口使用临时全局配置。每张介质只初始化一次，之后提交新代码再执行推送。
 
 ```powershell
-$env:GIT_CONFIG_GLOBAL = New-TemporaryFile | Select-Object -ExpandProperty FullName
+$env:GIT_CONFIG_GLOBAL = (New-TemporaryFile).FullName
 git config --global offline.allowWrite true
 git offline media init D:/scratch
 git remote add disc offline::D:/scratch/team/demo
-git push --dry-run disc main
-git push disc main
+git offline push disc main --dry-run
+git offline push disc main
+git offline media verify D:/scratch
 ```
 
-读端运行 `git clone offline::D:/scratch/team/demo`。外网提交并再次推送后，在克隆目录运行 `git pull --rebase origin main`。共享分支按团队约定选择合并方式。
+- 默认检查可达历史中发生变化的子模块引用，包括后来删除的依赖。每个依赖都需要完整的本地对象库。缺失历史依赖时会报告路径和提交。
+- 若本次只要求发布点能递归检出，显式运行 `git offline push disc main --tips-only`。主仓库历史仍完整，早期版本的子模块可能缺失。准备好依赖后，再运行不带该参数的增强推送即可补齐历史。分支没变化时，原生 Git 可能跳过推送。
+- `--dry-run` 在本机生成临时包，报告数据包字节数。还需为元数据和文件系统留出空间。可用 `git config --global offline.maxPushSize 100M` 限制单次写入。确认后加 `--allow-large` 只放行本次大小限制。
 
-目前已实现 `media init` 和原生 Git 的 `main` 快进传输，使用 Git blob ID 校验 Bundle 副本。多分支、递归依赖、快照、修复和增强同步命令仍在规划中。
+## 内网读取
+
+另开未启用写权限的窗口，使用绝对介质地址和本地目标目录。最后一条命令用于个人分支获取后续更新。
+
+```powershell
+git offline media list D:/scratch
+git offline media status D:/scratch
+git offline clone offline::D:/scratch/team/demo reader
+cd reader
+git offline pull --rebase origin main
+```
+
+已有仓库只需按外网示例添加 `disc`，再运行 `git offline pull --rebase disc main`。已有 `origin` 保持不变。省略合并策略时只允许快进，显式指定 `--no-rebase` 时允许合并。主仓库集成失败会在更新子模块前停止。
+
+通过原生 Git 切换版本后，或保存本地修改后需要重试时，运行 `git offline submodule update --from disc`。新克隆的仓库将 `disc` 换成 `origin`。只有一个离线来源时可省略 `--from`。子模块按索引固定的提交检出，处于分离 HEAD 状态。原生 Git 的 clone 和 pull 本身不执行这一步。增强命令将 Git 传输协议限制为 `offline`。请使用可信本机路径和 Git 配置。
+
+## 原型边界
+
+介质按固定提交复用依赖包。`media verify` 通过 Git blob ID 校验记录中的数据包并检查依赖前置链，无法认证发布者或修复损坏。每次只使用一台写入机器。两端使用相同版本和全新测试介质。当前尚未提供依赖仓库独立寻址、多分支发布、浅克隆源支持、自动恢复、独立快照和生产环境的强制只读保障。

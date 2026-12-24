@@ -6,14 +6,17 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <random>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
 #include "git.h"
+#include "submodules.h"
 
 namespace git_offline {
 namespace {
@@ -55,16 +58,24 @@ Json Read(const fs::path& path) {
   return Json::parse(in);
 }
 
+/** @brief Validate a medium without creating any files. */
+fs::path OpenMedium(const fs::path& path) {
+  auto root = fs::canonical(path) / "git-offline";
+  if (fs::is_symlink(root) || fs::is_symlink(root / "media.json") ||
+      fs::is_symlink(root / "repositories"))
+    throw std::runtime_error("Refusing linked media directory");
+  if (Read(root / "media.json").at("format") != kFormat)
+    throw std::runtime_error("Unknown media format");
+  return root;
+}
+
 /** @brief Resolve the prototype URL without using the name as a Git argument.
  */
 fs::path Repository(const fs::path& url) {
   auto repo = url.filename(), team = url.parent_path().filename();
   CheckName(repo);
   CheckName(team);
-  auto root = fs::canonical(url.parent_path().parent_path()) / "git-offline";
-  if (Read(root / "media.json").at("format") != kFormat)
-    throw std::runtime_error("Unknown media format");
-  auto dir = root;
+  auto dir = OpenMedium(url.parent_path().parent_path());
   for (const auto& part : {fs::path("repositories"), team, repo}) {
     dir /= part;
     if (fs::is_symlink(dir))
@@ -79,40 +90,108 @@ struct Entry {
   std::string tip;
   std::string digest;
   fs::path bundle;
+  bool tips_only;
+  std::set<std::string> pins;
 };
 
 /** @brief Validate the ordered chain and ignore interrupted writes without a
  * record. */
 std::vector<Entry> History(const fs::path& dir) {
-  std::vector<Entry> entries;
-  if (!fs::exists(dir)) return entries;
+  std::map<std::string, Entry> entries;
+  if (!fs::exists(dir)) return {};
   for (const auto& item : fs::directory_iterator(dir)) {
     const auto path = item.path();
-    if (!fs::exists(path / "published.json")) continue;
+    if (item.is_symlink() || !item.is_directory()) continue;
+    if (path.filename().u8string().rfind("txn-", 0) == 0 &&
+        !fs::exists(path / "complete"))
+      continue;
+    if (!fs::exists(path / "published.json")) {
+      if (fs::exists(path / "complete"))
+        throw std::runtime_error("Missing record " + path.u8string());
+      continue;
+    }
     auto record = Read(path / "published.json");
     const auto tip = record.at("tip").get<std::string>();
-    if (!std::regex_match(tip, std::regex("[a-f0-9]{40}")) ||
-        fs::file_size(path / "data.bundle") !=
-            record.at("size").get<uintmax_t>())
-      throw std::runtime_error("Invalid publication " + path.u8string());
-    entries.push_back({record.at("base").get<std::string>(), tip,
-                       record.at("digest").get<std::string>(),
-                       path / "data.bundle"});
+    const auto base = record.at("base").get<std::string>();
+    static const std::regex oid("[a-f0-9]{40}");
+    if (!std::regex_match(tip, oid) ||
+        (!base.empty() && !std::regex_match(base, oid)) ||
+        !entries
+             .emplace(
+                 base,
+                 Entry{base, tip, record.at("digest").get<std::string>(),
+                       path / "data.bundle", record.value("tips_only", false),
+                       record.value("pins", std::set<std::string>{})})
+             .second)
+      throw std::runtime_error("Invalid or divergent publication " +
+                               path.u8string());
   }
   std::vector<Entry> chain;
   std::string base;
   while (!entries.empty()) {
-    auto it = std::find_if(entries.begin(), entries.end(),
-                           [&](const Entry& e) { return e.base == base; });
+    const auto it = entries.find(base);
     if (it == entries.end())
-      throw std::runtime_error("Broken or divergent publication chain");
-    base = it->tip;
-    chain.push_back(*it);
+      throw std::runtime_error("Broken publication chain");
+    base = it->second.tip;
+    chain.push_back(std::move(it->second));
     entries.erase(it);
   }
   return chain;
 }
 }  // namespace
+
+/** @brief Inspect the publication chain without requiring a working repository.
+ */
+void Inspect(const fs::path& path, bool verify, bool status) {
+  const auto root = OpenMedium(path);
+  const auto repos = root / "repositories";
+  std::set<std::string> pins;
+  size_t count = 0, publications = 0;
+  if (fs::exists(repos))
+    for (auto& team : fs::directory_iterator(repos)) {
+      if (team.is_symlink() || !team.is_directory()) continue;
+      for (auto& repo : fs::directory_iterator(team)) {
+        if (repo.is_symlink() || !repo.is_directory()) continue;
+        auto chain = History(repo.path());
+        if (chain.empty()) continue;
+        ++count;
+        publications += chain.size();
+        if (verify)
+          for (const auto& e : chain) {
+            if (fs::is_symlink(e.bundle) || !fs::is_regular_file(e.bundle) ||
+                Git({"hash-object", "--no-filters", e.bundle.u8string()}) !=
+                    e.digest)
+              throw std::runtime_error("Corrupt main bundle " +
+                                       e.bundle.u8string());
+            pins.insert(e.pins.begin(), e.pins.end());
+            auto extra = repo.path() / ("full-" + e.tip);
+            if (fs::is_regular_file(extra)) {
+              auto more = Read(extra).at("pins").get<std::set<std::string>>();
+              pins.insert(more.begin(), more.end());
+            }
+          }
+        if (!status)
+          std::cout << repo.path().lexically_relative(repos).generic_u8string()
+                    << " " << chain.back().tip << "\n";
+      }
+    }
+  if (verify) {
+    VerifyPins(root, pins);
+    std::cout << "Verified " << publications << " publications and "
+              << pins.size() << " pins\n";
+  }
+  if (status) {
+    auto space = fs::space(root);
+    std::cout << count << " repositories, " << publications << " publications, "
+              << space.available << " available of " << space.capacity
+              << " bytes\n";
+  }
+}
+
+/** @brief Validate the medium before reading dependencies. */
+fs::path MediaRoot(const fs::path& url) {
+  return Repository(url).parent_path().parent_path().parent_path();
+}
 
 /** @brief Create the experimental format marker exactly once. */
 void Initialize(const fs::path& root) {
@@ -129,29 +208,38 @@ std::string Head(const fs::path& url) {
   return chain.empty() ? "" : chain.back().tip;
 }
 
+/** @brief Check capacity independently of the optional per-push limit. */
+static void CheckSize(const fs::path& root, uintmax_t size, bool allow_large) {
+  const auto limit =
+      std::stoll(Git({"config", "--global", "--no-includes", "--type=int",
+                      "--default=0", "--get", "offline.maxPushSize"}));
+  if (!allow_large && limit > 0 && size > static_cast<uintmax_t>(limit))
+    throw std::runtime_error(
+        "Exceeds offline.maxPushSize. Review the preview before using git "
+        "offline push --allow-large");
+  if (fs::space(root).available < size)
+    throw std::runtime_error("Insufficient media capacity");
+}
+
 /** @brief Exclude previously published history when packing local main. */
-void Publish(const fs::path& url, bool preview) {
+void Publish(const fs::path& url, bool preview, bool tips_only,
+             bool allow_large) {
   if (!preview) CheckWriter();
   const auto dir = Repository(url);
-  const auto base = Head(url);
+  const auto history = History(dir);
+  const auto base = history.empty() ? std::string{} : history.back().tip;
+  const bool incomplete = !history.empty() && history.back().tips_only &&
+                          !fs::exists(dir / ("full-" + base));
   const auto tip = Git({"rev-parse", "--verify", "refs/heads/main"});
-  if (tip == base) return;
+  if (tip == base && (!incomplete || tips_only)) {
+    std::cerr << "Everything up-to-date\n";
+    return;
+  }
   if (tip.size() != 40 ||
       Git({"rev-parse", "--is-shallow-repository"}) != "false")
     throw std::runtime_error("Prototype requires a complete SHA-1 repository");
   if (!base.empty()) Git({"merge-base", "--is-ancestor", base, tip});
-  const auto range = base.empty() ? tip : base + ".." + tip;
-  auto changes = Git({"log", "--raw", "--format=", "--no-renames", "-m",
-                      "--root", range, "--"});
-  if (changes.find(":160000 ") != std::string::npos ||
-      changes.find(" 160000 ") != std::string::npos)
-    throw std::runtime_error(
-        "Submodule publication is not supported in this prototype");
-  if (preview) {
-    std::cerr << "Would publish " << range << '\n';
-    return;
-  }
-  const auto id = tip + "-" + std::to_string(std::random_device{}());
+  const auto id = "txn-" + tip + "-" + std::to_string(std::random_device{}());
   const auto stage = fs::temp_directory_path() / ("git-offline-" + id);
   if (!fs::create_directory(stage))
     throw std::runtime_error("Cannot create staging directory");
@@ -164,10 +252,25 @@ void Publish(const fs::path& url, bool preview) {
     /** @brief Remove only our local scratch files. */
     ~Cleanup() {
       std::error_code ec;
-      fs::remove(path, ec);
-      fs::remove(path.parent_path(), ec);
+      fs::remove_all(path, ec);
     }
-  } cleanup{bundle};
+  } cleanup{stage};
+
+  const auto root = MediaRoot(url);
+  std::set<std::string> required;
+  const auto pins = StagePins(root, stage, incomplete && !tips_only ? "" : base,
+                              tip, tips_only, required);
+  uintmax_t size = 0;
+  for (const auto& pin : pins) size += fs::file_size(pin.file);
+  if (tip == base) {
+    std::cerr << pins.size() << " supplemental bundles, " << size << " bytes\n";
+    if (preview) return;
+    CheckSize(root, size, allow_large);
+    if (Head(url) != base) throw std::runtime_error("Cannot supplement media");
+    WritePins(root, pins);
+    Write(dir / ("full-" + base), {{"pins", required}});
+    return;
+  }
 
   std::vector<std::string> args = {"bundle", "create", bundle.u8string(),
                                    "refs/heads/main"};
@@ -178,9 +281,12 @@ void Publish(const fs::path& url, bool preview) {
       Head(url) != base)
     throw std::runtime_error("Publication source or destination changed");
   const auto digest = Git({"hash-object", "--no-filters", bundle.u8string()});
-  if (fs::space(dir.parent_path().parent_path().parent_path()).available <
-      fs::file_size(bundle))
-    throw std::runtime_error("Insufficient media capacity");
+  size += fs::file_size(bundle);
+  std::cerr << pins.size() << " new dependency bundles, " << size
+            << " total bytes\n";
+  if (preview) return;
+  CheckSize(root, size, allow_large);
+  WritePins(root, pins);
   fs::create_directories(dir);
   const auto path = dir / id;
   if (!fs::create_directory(path))
@@ -192,7 +298,10 @@ void Publish(const fs::path& url, bool preview) {
   Write(path / "published.json", {{"base", base},
                                   {"tip", tip},
                                   {"size", fs::file_size(bundle)},
-                                  {"digest", digest}});
+                                  {"digest", digest},
+                                  {"tips_only", tips_only},
+                                  {"pins", required}});
+  fs::create_directory(path / "complete");
 }
 
 /** @brief Import the required chain without writing to the medium. */

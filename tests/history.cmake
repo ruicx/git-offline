@@ -1,0 +1,47 @@
+# =============================================================================
+# history.cmake
+#
+# Verify historical dependency coverage and safe supplementation
+# Usage: ctest --preset dev -R media.history
+# =============================================================================
+
+cmake_minimum_required(VERSION 3.21)
+include("${CMAKE_CURRENT_LIST_DIR}/support.cmake")
+run(. ON config --global user.name Tester)
+run(. ON config --global user.email test@example.org)
+run(. ON config --global offline.allowWrite true)
+run(. ON offline media init "${root}/test media")
+run(. ON init -b main leaf)
+file(WRITE "${root}/leaf/value" "old")
+run(leaf ON add value)
+run(leaf ON commit -m first)
+run(source ON init -b main)
+run(source ON -c protocol.file.allow=always submodule add "${root}/leaf" legacy)
+run(source ON commit -am with-leaf)
+run(source ON rm -f legacy)
+run(source ON commit -m removed)
+set(url "offline::${root}/test media/team/demo")
+run(source ON remote add disc "${url}")
+# Hide the old dependency in this disposable fixture
+file(RENAME "${root}/source/.git/modules/legacy" "${root}/hidden")
+run(source OFF offline push disc main)
+run(source ON offline push disc main --tips-only --dry-run)
+file(GLOB_RECURSE files "${root}/test media/*.bundle")
+if(files)
+  message(FATAL_ERROR "[history] Preview wrote bundles")
+endif()
+run(source ON offline push disc main --tips-only)
+run(. ON offline clone "${url}" reader)
+run(reader ON checkout --detach HEAD^)
+run(reader OFF offline submodule update)
+file(RENAME "${root}/hidden" "${root}/source/.git/modules/legacy")
+run(source ON offline push disc main)
+run(source ON offline push disc main)
+run(reader ON offline submodule update)
+file(READ "${root}/reader/legacy/value" old)
+file(GLOB_RECURSE bundles "${root}/test media/*.bundle")
+list(LENGTH bundles count)
+if(NOT old STREQUAL "old" OR NOT count EQUAL 2)
+  message(FATAL_ERROR "[history] Failed to reuse the original main bundle")
+endif()
+run(. ON offline media verify "${root}/test media")

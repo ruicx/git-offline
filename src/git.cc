@@ -4,6 +4,7 @@
 #include "git.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 
@@ -106,6 +107,18 @@ static FILE* OpenScratch() {
 #else
   return std::tmpfile();
 #endif
+}
+
+/** @brief Limit nested Git commands to the installed offline transport. */
+void OfflineOnly() {
+#ifdef _WIN32
+  if (_putenv_s("GIT_ALLOW_PROTOCOL", "offline") ||
+      _putenv_s("GIT_NO_LAZY_FETCH", "1"))
+#else
+  if (setenv("GIT_ALLOW_PROTOCOL", "offline", 1) ||
+      setenv("GIT_NO_LAZY_FETCH", "1", 1))
+#endif
+    throw std::runtime_error("Cannot restrict Git protocols");
 }
 
 /** @brief Keep stdout available to the remote helper. */

@@ -8,6 +8,10 @@
 #include <vector>
 
 namespace git_offline {
+/** @brief Restrict child Git transports for the lifetime of this command.
+ * @throws std::runtime_error if setting the process environment fails.
+ */
+void OfflineOnly();
 /** @brief Execute Git with literal arguments, returning stdout without trailing
  * line breaks.
  * @throws std::runtime_error if Git fails.

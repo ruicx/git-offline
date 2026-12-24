@@ -30,10 +30,13 @@ add_subdirectory(src)
 include(CTest)
 if(BUILD_TESTING)
   find_package(Git REQUIRED)
-  add_test(
-    NAME media.roundtrip
-    COMMAND
-      "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:git-offline>"
-      "-DGIT=${GIT_EXECUTABLE}" -P "${PROJECT_SOURCE_DIR}/tests/roundtrip.cmake"
-  )
+  foreach(scenario IN ITEMS roundtrip submodules history recovery)
+    add_test(
+      NAME media.${scenario}
+      COMMAND
+        "${CMAKE_COMMAND}" "-DBIN=$<TARGET_FILE_DIR:git-offline>"
+        "-DGIT=${GIT_EXECUTABLE}" -P
+        "${PROJECT_SOURCE_DIR}/tests/${scenario}.cmake"
+    )
+  endforeach()
 endif()
