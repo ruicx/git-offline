@@ -33,6 +33,44 @@ is a logical namespace and repository name. The tool manages physical paths.
 For practice replace every `E:/` with a directory such as `D:/transfer/`.
 Keep the programs and working repositories outside the medium.
 
+### How Git finds the two programs
+
+Adding their directory to PATH is enough. No plugin registration or Git alias
+is required. Git uses two naming conventions.
+
+- **External subcommand.** For `git offline media list E:/`, Git looks for
+  `git-offline.exe` using the `git-<subcommand>` convention and passes the
+  remaining arguments through. Running `git-offline.exe media list E:/`
+  directly gives the same listing.
+- **Remote helper.** If `disc` points to `offline::E:/infra/demo`, running
+  `git ls-remote disc` makes Git select `git-remote-offline.exe` from the
+  `offline::` prefix. Git invokes `git-remote-offline.exe disc E:/infra/demo`
+  and exchanges requests and results over standard input and output. The local
+  remote name can also be `origin`. See the [Git remote helper documentation](https://git-scm.com/docs/gitremote-helpers).
+
+One command can use both programs. For `git offline pull disc main`, Git
+starts `git-offline.exe`, which calls Git to pull the main repository. Git
+starts the helper when it accesses the `offline::` URL. After successful
+integration the CLI updates the submodules.
+
+**Optional check.** Connect the medium and run these read-only commands in a
+repository with an offline remote. Replace `disc` with `origin` if appropriate.
+
+```powershell
+$previousTrace = $env:GIT_TRACE
+try {
+    $env:GIT_TRACE = "1"
+    git offline -h
+    git ls-remote disc
+} finally {
+    $env:GIT_TRACE = $previousTrace
+}
+```
+
+Look for `exec: git-offline` and `exec: git-remote-offline` in the respective
+traces. If help works but Git cannot find the helper, check the result of
+`Get-Command git-remote-offline`.
+
 ## 2. Writer
 
 Commit changes in your usual shell. In a dedicated writer PowerShell window

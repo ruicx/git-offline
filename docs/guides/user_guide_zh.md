@@ -28,6 +28,30 @@ git offline -h
 
 下文以已存在的介质根目录 `E:/` 和项目 `infra/demo` 为例。地址 `offline::E:/infra/demo` 由协议、介质根目录、命名空间和仓库名组成。无需创建 `infra/demo` 文件夹。用本地目录演练时，将所有 `E:/` 换成例如 `D:/transfer/`。工作仓库和程序放在介质之外。
 
+### Git 如何找到这两个程序
+
+把两个程序所在的目录加入 PATH 即可，无需注册插件或设置 Git 别名。Git 根据命令名和远程地址分别选择程序。
+
+- **外部子命令**。运行 `git offline media list E:/` 时，Git 按 `git-<子命令>` 的命名约定查找 `git-offline.exe`，将剩下的参数原样传给它。直接运行 `git-offline.exe media list E:/` 也能列出介质上的仓库。
+- **远程传输助手（Remote Helper）**。假设 `disc` 指向 `offline::E:/infra/demo`。运行 `git ls-remote disc` 时，Git 根据 `offline::` 前缀启动 `git-remote-offline.exe disc E:/infra/demo`，通过标准输入和输出与它交换请求和结果。`disc` 只是本地名称，改成 `origin` 也能使用相同协议。详见 [Git Remote Helper 文档](https://git-scm.com/docs/gitremote-helpers)。
+
+一次操作可能用到两个程序。例如 `git offline pull disc main` 先启动 `git-offline.exe`，它再调用 Git 拉取主仓库。Git 访问 `offline::` 地址时会启动传输助手。主仓库集成成功后，命令行程序继续更新子模块。
+
+**可选验证**。在已经配置离线来源的仓库中接入介质，执行以下只读命令。如果离线来源名为 `origin`，将 `disc` 换成 `origin`。
+
+```powershell
+$previousTrace = $env:GIT_TRACE
+try {
+    $env:GIT_TRACE = "1"
+    git offline -h
+    git ls-remote disc
+} finally {
+    $env:GIT_TRACE = $previousTrace
+}
+```
+
+跟踪输出中应分别出现 `exec: git-offline` 和 `exec: git-remote-offline`。如果帮助正常但第二条命令找不到助手，请检查 `Get-Command git-remote-offline` 的结果。
+
 ## 2. 外网发布
 
 ### 首次准备
