@@ -1,7 +1,7 @@
 # git-offline repository guidelines
 
-Read [requirements](docs/requirements.md) for accepted behavior and
-[architecture](docs/architecture.md) for proposed implementation choices.
+Read [requirements](docs/design/requirements.md) for accepted behavior and
+[architecture](docs/design/architecture.md) for proposed implementation choices.
 Keep the distinction explicit when updating either document.
 
 ## Project boundaries

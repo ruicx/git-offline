@@ -164,4 +164,4 @@ ctest --preset dev
 cmake --install build/dev --config RelWithDebInfo --prefix build/install
 ```
 
-See the [requirements](docs/requirements.md), [architecture](docs/architecture.md), [development guide](docs/guides/development.md) (sanitizers, CI and release workflows) and [pre-commit hook guide](docs/guides/pre_commit_hooks.md) for full contributor details.
+See the [requirements](docs/design/requirements.md), [architecture](docs/design/architecture.md), [development guide](docs/guides/development.md) (sanitizers, CI and release workflows) and [pre-commit hook guide](docs/guides/pre_commit_hooks.md) for full contributor details.

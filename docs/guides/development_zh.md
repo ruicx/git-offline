@@ -2,7 +2,7 @@
 
 [English](development.md)
 
-修改行为前请先阅读[需求](../requirements.md)和[架构](../architecture.md)。改动功能时，在 [tests/](../../tests/) 中补充对应的临时仓库集成测试，并验证读端不会改变介质内容。
+修改行为前请先阅读[需求](../design/requirements.md)和[架构](../design/architecture.md)。改动功能时，在 [tests/](../../tests/) 中补充对应的临时仓库集成测试，并验证读端不会改变介质内容。
 
 ## 构建和测试
 

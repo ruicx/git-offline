@@ -2,7 +2,7 @@
 
 [中文](development_zh.md)
 
-Read [requirements](../requirements.md) and [architecture](../architecture.md)
+Read [requirements](../design/requirements.md) and [architecture](../design/architecture.md)
 before changing behavior. Cover behavior changes in [tests/](../../tests/)
 using disposable repositories and verify that readers leave media contents
 intact.

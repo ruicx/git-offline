@@ -164,4 +164,4 @@ ctest --preset dev
 cmake --install build/dev --config RelWithDebInfo --prefix build/install
 ```
 
-更多说明见[需求](docs/requirements.md)、[架构](docs/architecture.md)、[开发与发布指南](docs/guides/development_zh.md)（Sanitizer、CI 与发版流程）以及[提交前检查指南](docs/guides/pre_commit_hooks_zh.md)。
+更多说明见[需求](docs/design/requirements.md)、[架构](docs/design/architecture.md)、[开发与发布指南](docs/guides/development_zh.md)（Sanitizer、CI 与发版流程）以及[提交前检查指南](docs/guides/pre_commit_hooks_zh.md)。
