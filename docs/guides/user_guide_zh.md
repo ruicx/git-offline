@@ -16,7 +16,7 @@
 | Linux x64 | `linux-x86_64.tar.gz` |
 | Linux ARM64（包括 aarch64 的昇腾 910B 主机） | `linux-aarch64.tar.gz` |
 
-Linux 包面向 glibc 2.31 及以上的发行版，静态链接 C++ 和 GCC 运行库，无需 NPU 驱动。更早的 glibc 和 musl 系统不在支持范围内。解压到本地，使用其中的 `bin` 目录。
+Linux 包面向 glibc 2.31 及以上的发行版，静态链接 C++ 和 GCC 运行库，无需 NPU 驱动。更早的 glibc 和 musl 系统不在支持范围内。下载后建议对照同版本的 `SHA256SUMS` 校验完整性（Linux 可用 `sha256sum -c --ignore-missing SHA256SUMS`，Windows PowerShell 可用 `Get-FileHash`），然后解压到本地并使用其中的 `bin` 目录。
 
 把程序复制到本机，例如 `C:\Tools\git-offline\bin`。若只收到两个程序，放进同一目录即可。
 
@@ -66,10 +66,19 @@ try {
 
 ### 首次准备
 
-仅在外网的专用 PowerShell 窗口执行。第一行将全局 Git 配置临时指向本机空文件，窗口内原有的用户级 Git 配置也会暂时不可见。请先在平时的窗口完成代码提交，发布完关闭这个专用窗口。
+仅在外网的专用终端窗口执行。第一行将全局 Git 配置临时指向本机空文件，窗口内原有的用户级 Git 配置也会暂时不可见。请先在平时的窗口完成代码提交，发布完关闭这个专用窗口。
+
+**Windows PowerShell**
 
 ```powershell
 $env:GIT_CONFIG_GLOBAL = (New-TemporaryFile).FullName
+git config --global offline.allowWrite true
+```
+
+**Linux**
+
+```sh
+export GIT_CONFIG_GLOBAL="$(mktemp)"
 git config --global offline.allowWrite true
 ```
 
@@ -127,7 +136,7 @@ git remote -v
 
 以后收到更新，在该仓库运行 `git offline pull origin main`。
 
-**已有内网仓库**。保留原有的 Forgejo `origin`，首次添加 `disc`。如果已经配置过，跳过 `remote add`。先确认当前分支是要接收更新的分支，并保存本地修改。
+**已有内网仓库**。保留原有的内网 `origin`（如 Forgejo、GitLab），首次添加 `disc`。如果已经配置过，跳过 `remote add`。先确认当前分支是要接收更新的分支，并保存本地修改。
 
 ```powershell
 Set-Location D:/work/demo
@@ -147,14 +156,14 @@ git offline pull disc main
 | 个人分支上有未共享的业务提交，需重放到新版框架上 | `git offline pull --rebase disc main` |
 | 已共享的分支，团队允许合并 | `git offline pull --no-rebase disc main` |
 
-更新后运行 `git status -sb` 和 `git submodule status --recursive`。子模块行首的空格表示版本匹配。若出现 `-`、`+` 或 `U`，分别检查是否尚未初始化、版本不匹配或有冲突。变基或合并后，本地 HEAD 可能与介质提交不同。工具不会自动推送到内网 Forgejo。
+更新后运行 `git status -sb` 和 `git submodule status --recursive`。子模块行首的空格表示版本匹配。若出现 `-`、`+` 或 `U`，分别检查是否尚未初始化、版本不匹配或有冲突。变基或合并后，本地 HEAD 可能与介质提交不同。工具不会自动推送到内网远端。
 
 ## 4. 常见问题
 
 | 现象 | 处理 |
 | --- | --- |
 | 找不到命令或 remote helper | 检查 PATH 是否指向含两个程序的目录。查看帮助用 `git offline -h`。 |
-| 盘符变成 F | 在工作仓库执行 `git remote set-url disc offline::F:/infra/demo`。先用 `git remote -v` 确认名称，勿改动已有的 Forgejo 地址。 |
+| 盘符变成 F | 在工作仓库执行 `git remote set-url disc offline::F:/infra/demo`。先用 `git remote -v` 确认名称，勿改动已有的内网远端地址。 |
 | `Read-only mode` | 内网保持只读。外网检查是否在已授权的专用窗口中操作。 |
 | 主仓库变基冲突 | 查看 `git status`，解决冲突并暂存后执行 `git rebase --continue`，或用 `git rebase --abort` 取消。完成集成后再更新子模块。 |
 | `Main integrated` 或子模块有本地修改 | 主仓库已完成集成。保存子模块修改或补齐依赖后执行 `git offline submodule update --from disc`，无需重复拉取。 |

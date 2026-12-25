@@ -11,13 +11,24 @@
 
 ### 技术选型（已确定）
 
-采用 C++17、CMake 和 Git CLI，使用 CLI11、nlohmann/json、spdlog、fmt 和 GoogleTest，通过 Git 子模块管理源码依赖。评估复用 `cpp_compat`，暂不将其列为必需依赖。项目自身作为递归依赖、首次迁移、增量更新和新增子模块的集成测试对象。
+采用 C++17、CMake 和 Git CLI，规划使用 CLI11、nlohmann/json、spdlog、fmt 和 GoogleTest，通过 Git 子模块管理源码依赖。当前原型实际引入了 `CLI11` 和 `nlohmann/json`，集成测试采用 CMake 脚本（`tests/*.cmake`）；`spdlog`、`fmt` 和 `GoogleTest` 暂未引入。评估复用 `cpp_compat`，暂不将其列为必需依赖。项目自身作为递归依赖、首次迁移、增量更新和新增子模块的集成测试对象。
 
 项目使用语义化版本，首个开发版本为 `0.1.0`。目标平台为 Windows 和 Linux。C++ 命名空间为 `git_offline`，代码注释和默认 CLI 输出使用英文，用户指南提供中英文版本。使用 CMake Presets，依赖准备完成后须可断网构建。许可证待定。
 
+### 当前原型实现状态（Prototype v1）
+
+当前代码已落地实验原型（介质格式 `git-offline-prototype-1`），与下文完整首版需求的对应关系如下：
+
+| 范围 | 当前原型已实现 | 尚未实现（规划中） |
+| --- | --- | --- |
+| 仓库命令 | `clone`、`push`（含 `--dry-run`/`--tips-only`/`--allow-large`）、`pull`（含 `--rebase`/`--no-rebase`）、`submodule update` | `fetch`、`status` |
+| 介质命令 | `media init`、`media list`、`media status`、`media verify` | `media log`、`media repair`、`media snapshot`、`media forget` |
+| 分支与依赖 | 单分支 `main` 快进更新、递归子模块（含历史/仅发布点模式） | 多分支、标签、强制更新、分支删除、子模块独立寻址与独立克隆 |
+| 恢复与留存 | 校验包完整性与依赖链、跳过未完成写入、单次推送大小限制与只读守卫 | 外网本地留存与专用引用、独立快照、追加修复、真实光盘实测 |
+
 ## 2. 期望的日常操作
 
-以下命令表达期望的交互，假设已将介质上的项目配置为 disc。命令尚未实现。实现提案见[系统架构草案](architecture.md)。
+以下命令表达期望的交互，假设已将介质上的项目配置为 disc。部分核心命令已在当前原型中实现（见上方实现状态），完整实现提案见[系统架构草案](architecture.md)。
 
 | 场景 | 期望操作 | 可观察结果 |
 | --- | --- | --- |

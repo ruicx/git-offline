@@ -1,6 +1,11 @@
 # git-offline 系统架构草案
 
-本文说明如何实现 [产品需求](requirements.md)。命令范围已经确认。以下模块边界、文件布局、示例字段和失败处理是首版提案，尚未通过原型或真实光盘验证。
+本文说明如何实现 [产品需求](requirements.md)。命令范围已经确认。以下模块边界、文件布局、示例字段和失败处理是面向完整首版的架构提案，真实光盘验收尚未完成。
+
+> **与当前原型实现的差异**：当前代码（`src/`）实现的是实验原型 `git-offline-prototype-1`，以单分支 `main` 端到端链路验证为目标，尚未采用下文的完整介质布局与恢复机制：
+> - **实际目录布局**：`git-offline/media.json` 与 `git-offline/repositories/<namespace>/<repo>/`（按逻辑名称存放增量包、依赖包和完成记录），尚未使用 `<repo-id>` 与 `manifests/` 目录。
+> - **已实现入口**：`git-offline`（`media init/list/status/verify`、`clone`、`push`、`pull`、`submodule update`）与 `git-remote-offline`；`fetch`、`status`、`media log/repair/snapshot/forget`、外网留存与快照留待后续迭代。
+> - **源码模块**：当前合并在 `src/cli.cc`、`src/helper.cc`、`src/git.cc`、`src/media.cc`、`src/submodules.cc` 五个文件中，并由 `tests/*.cmake` 覆盖目录级集成测试。
 
 ## 1. 一次同步的使用路径
 

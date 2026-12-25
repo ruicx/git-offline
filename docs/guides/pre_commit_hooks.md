@@ -9,19 +9,18 @@ before working offline. The first run may need network access.
 
 ## git-offline-include-guards
 
-Run `pre-commit run git-offline-include-guards --files src/media/reader.h`.
-Use an existing header path when trying this example.
+Run `pre-commit run git-offline-include-guards --files src/media.h`.
 
 Prefix the repository path with `git_offline/`. For public headers under
 `include/git_offline/` drop only `include/` instead. Uppercase the result,
 replace punctuation with underscores and append an underscore.
-For `src/media/reader.h` use the following guard.
+For `src/media.h` use the following guard.
 
 ```cpp
-#ifndef GIT_OFFLINE_SRC_MEDIA_READER_H_
-#define GIT_OFFLINE_SRC_MEDIA_READER_H_
+#ifndef GIT_OFFLINE_SRC_MEDIA_H_
+#define GIT_OFFLINE_SRC_MEDIA_H_
 
-#endif  // GIT_OFFLINE_SRC_MEDIA_READER_H_
+#endif  // GIT_OFFLINE_SRC_MEDIA_H_
 ```
 
 The hook rejects `#pragma once` and skips `build/` and `third_party/`.

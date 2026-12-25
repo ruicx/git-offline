@@ -26,7 +26,9 @@ We recommend Git 2.33 or newer. On Linux, run `uname -m`,
 Linux packages target glibc 2.31 or newer across distributions.
 The C++ and GCC runtimes are linked statically. No NPU driver is required.
 Older glibc and musl systems are outside the tested target range.
-Extract the archive locally and use its `bin` directory.
+Verify downloaded archives against the release `SHA256SUMS` file (for example,
+`sha256sum -c --ignore-missing SHA256SUMS` on Linux or `Get-FileHash` in
+PowerShell), extract locally and use the `bin` directory.
 
 Copy the two programs into one local directory such as `C:\Tools\git-offline\bin`.
 `git-offline.exe` handles commands. Git calls `git-remote-offline.exe` automatically
@@ -39,9 +41,11 @@ Get-Command git-offline, git-remote-offline
 git offline -h
 ```
 
-Repeat the PATH setting in new shells or add the directory to your user PATH
-and reopen the terminal. On Linux use executable copies without the .exe
-suffix, run `export PATH="/opt/git-offline/bin:$PATH"` and check `git offline -h`.
+Confirm both executable paths are shown and that help lists `media`, `clone`,
+`submodule`, `push` and `pull`. Repeat the PATH setting in new shells or add
+the directory to your user PATH and reopen the terminal. On Linux use
+executable copies without the .exe suffix, run
+`export PATH="/opt/git-offline/bin:$PATH"` and check `git offline -h`.
 
 In `offline::E:/infra/demo`, `E:/` is the existing media root and `infra/demo`
 is a logical namespace and repository name. The tool manages physical paths.
@@ -88,12 +92,21 @@ traces. If help works but Git cannot find the helper, check the result of
 
 ## 2. Writer
 
-Commit changes in your usual shell. In a dedicated writer PowerShell window
-use a temporary global Git configuration. This hides other user-level Git
-settings in that window. Close it after publishing.
+Commit changes in your usual shell. In a dedicated writer shell, point global
+Git configuration to a temporary file so your usual user-level settings stay
+hidden. Close that shell after publishing.
+
+**Windows PowerShell**
 
 ```powershell
 $env:GIT_CONFIG_GLOBAL = (New-TemporaryFile).FullName
+git config --global offline.allowWrite true
+```
+
+**Linux**
+
+```sh
+export GIT_CONFIG_GLOBAL="$(mktemp)"
 git config --global offline.allowWrite true
 ```
 
@@ -167,8 +180,9 @@ git remote -v
 
 For later updates use `git offline pull origin main`.
 
-**Existing checkout.** Keep the existing Forgejo `origin`. Add `disc` only once.
-Check the current branch and preserve local edits before pulling.
+**Existing checkout.** Keep the existing internal `origin` (such as Forgejo or
+GitLab). Add `disc` only once. Check the current branch and preserve local
+edits before pulling.
 
 ```powershell
 Set-Location D:/work/demo
@@ -192,7 +206,7 @@ branch**. Substitute `origin` for `disc` after a fresh offline clone.
 Check `git status -sb` and `git submodule status --recursive`. A leading space
 means a matching pin. Investigate `-` for uninitialized, `+` for a different
 commit, and `U` for a conflict. Local HEAD can differ from the published tip
-after integration. No changes are automatically pushed to Forgejo.
+after integration. No changes are automatically pushed to the internal remote.
 
 ## 4. Troubleshooting
 

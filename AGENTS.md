@@ -23,8 +23,9 @@ Keep the distinction explicit when updating either document.
   definitions with their owning modules and reusable helpers in `cmakes/`.
 - Once build targets exist, run `cmake --preset dev`, `cmake --build --preset dev`
   and `ctest --preset dev`. Test Windows and Linux separately.
-- Use GoogleTest files named `<component>_test.cc` and suites named `<Component>Test`.
-  Group tests by module and use disposable Git repositories for integration tests.
+- Keep integration tests in `tests/*.cmake` using disposable Git repositories.
+  When adding C++ unit tests, use GoogleTest files named `<component>_test.cc`
+  and suites named `<Component>Test`, grouped by module.
   Keep real optical media measurements separate from directory simulations.
 
 ## Coding style
