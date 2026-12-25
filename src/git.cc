@@ -123,8 +123,7 @@ void OfflineOnly() {
 
 /** @brief Keep stdout available to the remote helper. */
 std::string Git(const std::vector<std::string>& args) {
-  std::unique_ptr<FILE, decltype(&std::fclose)> output(OpenScratch(),
-                                                       std::fclose);
+  std::unique_ptr<FILE, int (*)(FILE*)> output(OpenScratch(), std::fclose);
   if (!output) throw std::runtime_error("Cannot create temporary Git output");
   if (Run(args, output.get()) != 0)
     throw std::runtime_error("git " + args.at(0) + " failed");
