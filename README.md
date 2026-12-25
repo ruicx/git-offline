@@ -17,9 +17,21 @@ CI tests the extracted packages, exchanges incremental media between Windows
 and each Linux architecture, and rebuilds this repository from an offline clone.
 Package artifacts are retained for 14 days.
 
-A tag matching the CMake version (for example, `v0.1.0`) runs the same checks.
-Only after they pass does the release job publish those three tested archives
-and `SHA256SUMS` to GitHub Releases.
+Use **Actions → CI → Run workflow** for a test build without publication.
+Use **Actions → Pre-release → Run workflow** to publish a development build.
+Select a branch and run the workflow. After CI passes, GitHub creates a
+pre-release tag on the selected commit and attaches the three tested packages
+and `SHA256SUMS`. The latest stable release stays unchanged. Repeating the same
+version does not overwrite an existing release.
+
+Package versions follow Git history. A commit tagged `v0.1.0` builds as
+`0.1.0`. Three commits later the version is `0.1.1.dev3+g1234abcd`, with
+the actual short commit hash. A manual pre-release on the tagged commit uses distance zero
+(`0.1.1.dev0+g1234abcd`). Before the first release, packages use
+`0.1.0.dev<count>+g<hash>`. Only stable `vMAJOR.MINOR.PATCH` tags count.
+
+Pushing a version tag runs the same checks and publishes the tested archives
+and `SHA256SUMS` to GitHub Releases. No CMake version edit is needed.
 
 ## Build and test
 

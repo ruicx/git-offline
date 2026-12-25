@@ -6,15 +6,40 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      prerelease:
+        type: boolean
+        default: false
+    outputs:
+      version:
+        value: ${{ jobs.version.outputs.version }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: git-offline-ci-${{ github.event.pull_request.number || github.ref }}
+  group: git-offline-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: resolve
+        env:
+          PRERELEASE: ${{ inputs.prerelease || false }}
+        run: |
+          version=$(bash scripts/ci/version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Package version: $version" >> "$GITHUB_STEP_SUMMARY"
+
   quality:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -22,6 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: bash tests/package_version.sh scripts/ci/version.sh
       - run: pipx run pre-commit run --all-files
 
   clang:
@@ -50,6 +76,9 @@ jobs:
       - run: ctest --preset dev --no-tests=error -j 2
 
   package:
+    needs: version
+    env:
+      PACKAGE_VERSION: ${{ needs.version.outputs.version }}
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30

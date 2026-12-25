@@ -2,26 +2,16 @@
 # package.cmake
 #
 # Archive the installed binaries and write a medium for another runner
-# Usage: cmake -DTARGET_NAME=linux-x86_64 -P scripts/ci/package.cmake
+# Usage: Set PACKAGE_VERSION in the environment, then run
+#   cmake -DTARGET_NAME=linux-x86_64 -P scripts/ci/package.cmake
 # =============================================================================
 
 cmake_minimum_required(VERSION 3.21)
-# Use the project version for both tag validation and archive naming
+# Use one validated version for every platform in this workflow
 get_filename_component(source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-file(
-  STRINGS "${source}/CMakeLists.txt"
-  project_line
-  REGEX "^project\\(git_offline VERSION"
-)
-if(NOT project_line MATCHES "VERSION ([0-9]+\\.[0-9]+\\.[0-9]+)")
-  message(FATAL_ERROR "[package] Cannot determine the git-offline version")
-endif()
-set(version "${CMAKE_MATCH_1}")
-if(
-  "$ENV{GITHUB_REF_TYPE}" STREQUAL "tag"
-  AND NOT "$ENV{GITHUB_REF_NAME}" STREQUAL "v${version}"
-)
-  message(FATAL_ERROR "[package] Expected release tag v${version}")
+set(version "$ENV{PACKAGE_VERSION}")
+if(NOT version MATCHES "^[0-9]+[.][0-9]+[.][0-9]+([.]dev[0-9]+[+]g[0-9a-f]+)?$")
+  message(FATAL_ERROR "[package] Invalid or missing PACKAGE_VERSION")
 endif()
 
 # Place both binaries and both guides under one versioned directory

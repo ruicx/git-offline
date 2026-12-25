@@ -1,0 +1,41 @@
+name: Pre-release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      prerelease: true
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the tested archives as a GitHub pre-release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.ci.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+\+g[0-9a-f]+$ ]]
+          [[ "$GITHUB_SHA" == "${VERSION##*+g}"* ]]
+          prefix="git-offline-$VERSION"
+          files=("$prefix-windows-x86_64.zip" "$prefix-linux-x86_64.tar.gz" "$prefix-linux-aarch64.tar.gz")
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "v$VERSION" --notes "Development build of $GITHUB_SHA." \
+            "${files[@]}" SHA256SUMS

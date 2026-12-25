@@ -6,7 +6,8 @@
 # =============================================================================
 
 cmake_minimum_required(VERSION 3.21)
-project(git_offline VERSION 0.1.0 LANGUAGES CXX)
+# Release archives derive their version from Git without requiring Git at configure time
+project(git_offline LANGUAGES CXX)
 
 # Fail before compilation if offline preparation is incomplete
 foreach(
