@@ -9,6 +9,18 @@ directory. Use disposable local directories only. The prototype format is
 temporary. Real optical media, interrupted writes and system-level read-only
 enforcement have not been validated.
 
+## CI and releases
+
+Pull requests, pushes to main and manual runs check formatting, run Clang
+and sanitizer tests, and package Windows x64 and Linux x64/ARM64 binaries.
+CI tests the extracted packages, exchanges incremental media between Windows
+and each Linux architecture, and rebuilds this repository from an offline clone.
+Package artifacts are retained for 14 days.
+
+A tag matching the CMake version (for example, `v0.1.0`) runs the same checks.
+Only after they pass does the release job publish those three tested archives
+and `SHA256SUMS` to GitHub Releases.
+
 ## Build and test
 
 Use CMake 3.21+, a C++17 compiler and Git. Prepare the pinned CLI11 and JSON
@@ -24,6 +36,27 @@ cmake --install build/dev --config RelWithDebInfo --prefix build/install
 ```
 
 Add `build/install/bin` to PATH so Git can find both executables.
+
+### Compiler diagnostics
+
+Project warnings are errors by default. Set `-DGIT_OFFLINE_WARNINGS_AS_ERRORS=OFF`
+to keep warnings without failing the build. All sanitizers default to OFF.
+Use separate build directories for ASan and TSan. Linux CI runs these
+Clang configurations with the same integration tests as the regular build.
+
+```sh
+cmake --preset dev -B build/asan -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_ASAN=ON -DGIT_OFFLINE_ENABLE_UBSAN=ON
+cmake --build build/asan
+ctest --test-dir build/asan --output-on-failure
+
+cmake --preset dev -B build/tsan -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_TSAN=ON
+cmake --build build/tsan
+ctest --test-dir build/tsan --output-on-failure
+```
+
+On MSVC only ASan is supported. Enable `GIT_OFFLINE_ENABLE_ASAN` alone,
+build with `--config RelWithDebInfo` and test with `-C RelWithDebInfo`.
+Make sure the MSVC ASan runtime DLL is on PATH.
 
 ## Publish from the writer
 

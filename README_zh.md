@@ -6,6 +6,12 @@
 
 当前原型通过本地目录传输全量及增量 Bundle。请使用可丢弃的测试目录。盘上格式尚未稳定，尚未验证真实光盘、中断恢复或系统级只读保护。
 
+## CI 和发布
+
+提交 PR、推送到 main 或手动触发时，CI 检查格式，运行 Clang 构建及 ASan、UBSan 测试，打包 Windows x64、Linux x64 和 Linux ARM64 三个版本。CI 解压后测试，验证 Windows 与两种 Linux 架构间的双向增量传输，再从离线克隆的项目重新构建。安装包保留 14 天。
+
+推送与 CMake 版本一致的标签（例如 `v0.1.0`）会运行同一套检查。全部通过后，发布任务将已测试的三个压缩包和 `SHA256SUMS` 上传到 GitHub Releases。
+
 ## 构建和测试
 
 需要 CMake 3.21+、C++17 编译器和 Git。离线构建前准备好固定版本的 CLI11 和 JSON 子模块。能访问上游时可运行 `git submodule update --init --recursive`。配置和编译只用本地文件。
@@ -18,6 +24,22 @@ cmake --install build/dev --config RelWithDebInfo --prefix build/install
 ```
 
 将 `build/install/bin` 加入 PATH，让 Git 找到两个程序。
+
+### 编译诊断
+
+默认将项目代码的编译告警视为错误。设置 `-DGIT_OFFLINE_WARNINGS_AS_ERRORS=OFF` 可保留告警并继续构建。各项运行时检查默认关闭。ASan 和 TSan 互斥，建议使用独立的构建目录。Linux CI 用 Clang 分别运行以下两组集成测试。
+
+```sh
+cmake --preset dev -B build/asan -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_ASAN=ON -DGIT_OFFLINE_ENABLE_UBSAN=ON
+cmake --build build/asan
+ctest --test-dir build/asan --output-on-failure
+
+cmake --preset dev -B build/tsan -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_TSAN=ON
+cmake --build build/tsan
+ctest --test-dir build/tsan --output-on-failure
+```
+
+MSVC 仅支持 ASan。单独开启 `GIT_OFFLINE_ENABLE_ASAN`，构建时使用 `--config RelWithDebInfo`，测试时使用 `-C RelWithDebInfo`，并确保 PATH 包含 MSVC 的 ASan 运行库目录。
 
 ## 外网发布
 

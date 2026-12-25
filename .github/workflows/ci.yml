@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: git-offline-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run pre-commit run --all-files
+
+  clang:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dev, asan, tsan]
+    env:
+      CXX: clang++
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Configure
+        run: |
+          case "${{ matrix.mode }}" in
+            dev) cmake --preset dev ;;
+            asan) cmake --preset dev -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_ASAN=ON -DGIT_OFFLINE_ENABLE_UBSAN=ON ;;
+            tsan) cmake --preset dev -DCMAKE_BUILD_TYPE=Debug -DGIT_OFFLINE_ENABLE_TSAN=ON ;;
+          esac
+      - run: cmake --build --preset dev --parallel 3
+      - run: ctest --preset dev --no-tests=error -j 2
+
+  package:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x86_64, runner: windows-2025, arch: x86_64}
+          - {target: linux-x86_64, runner: ubuntu-24.04, arch: x86_64}
+          - {target: linux-aarch64, runner: ubuntu-24.04-arm, arch: aarch64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Windows Release with static MSVC runtime
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cmake --preset release -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded || exit /b 1
+          cmake --build --preset release --parallel 3 || exit /b 1
+          ctest --preset release --no-tests=error -j 2 || exit /b 1
+          cmake --install build/release --config Release --prefix stage
+      - name: Linux Release on the native CPU with a glibc 2.31 baseline
+        if: runner.os == 'Linux'
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          docker build -t offline-builder scripts/ci
+          mkdir stage
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -v "$PWD:/src:ro" -v "$PWD/stage:/out" offline-builder \
+            bash /src/scripts/ci/build-linux.sh "${{ matrix.arch }}"
+      - name: Archive and create a portable test medium
+        run: cmake -DTARGET_NAME=${{ matrix.target }} -P scripts/ci/package.cmake
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: dist/git-offline-*
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: media-${{ matrix.target }}
+          path: exchange.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  consume:
+    needs: package
+    name: Test ${{ matrix.target }} reading ${{ matrix.writer }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x86_64, runner: windows-2025, writer: linux-x86_64}
+          - {target: linux-x86_64, runner: ubuntu-22.04, writer: windows-x86_64}
+          - {target: linux-aarch64, runner: ubuntu-22.04-arm, writer: windows-x86_64}
+          - {target: windows-x86_64, runner: windows-2025, writer: linux-aarch64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: media-${{ matrix.writer }}
+      - name: Extract the delivered package and run real Git commands
+        run: cmake -P scripts/ci/consume.cmake
+
+  bootstrap:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-linux-x86_64
+          path: dist
+      - name: Publish this checkout and rebuild from an offline clone
+        run: |
+          tar -xzf dist/*.tar.gz
+          export PATH="$PWD/$(basename dist/*.tar.gz .tar.gz)/bin:$PATH"
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
+          git switch --detach "$GITHUB_SHA"
+          git branch -f main "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/disc"
+          git config --global offline.allowWrite true
+          git offline media init "$RUNNER_TEMP/disc"
+          url="offline::$RUNNER_TEMP/disc/utils/git-offline"
+          git remote add disc "$url"
+          git offline push disc main --tips-only
+          git config --global offline.allowWrite false
+          git offline media verify "$RUNNER_TEMP/disc"
+          git offline clone "$url" "$RUNNER_TEMP/restored"
+          cd "$RUNNER_TEMP/restored"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          cmake --preset dev
+          cmake --build --preset dev --parallel 3
+          ctest --preset dev --no-tests=error -j 2

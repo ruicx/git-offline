@@ -24,6 +24,19 @@ foreach(
   endif()
 endforeach()
 
+# Treat project diagnostics as errors unless the caller opts out
+option(GIT_OFFLINE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+
+# Detect invalid memory accesses in development builds
+option(GIT_OFFLINE_ENABLE_ASAN "Enable AddressSanitizer" OFF)
+
+# Detect data races in a separate build from ASan
+option(GIT_OFFLINE_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+
+# Preserve the undefined behavior checks used by the Clang CI build
+option(GIT_OFFLINE_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
+
+include(cmakes/utils/CompilerOptions.cmake)
 add_subdirectory(src)
 
 # Ship both user guides with the command-line binaries

@@ -13,6 +13,21 @@ write protection have not been validated. Use matching binaries and keep backups
 
 ## 1. Install on both machines
 
+Choose the archive for each machine. Use the same release on both sides.
+We recommend Git 2.33 or newer. On Linux, run `uname -m`,
+`getconf GNU_LIBC_VERSION` and `git --version` on the target host.
+
+| Host | Archive suffix |
+| --- | --- |
+| Windows x64 | `windows-x86_64.zip` |
+| Linux x64 | `linux-x86_64.tar.gz` |
+| Linux ARM64 (including aarch64 Ascend 910B hosts) | `linux-aarch64.tar.gz` |
+
+Linux packages target glibc 2.31 or newer across distributions.
+The C++ and GCC runtimes are linked statically. No NPU driver is required.
+Older glibc and musl systems are outside the tested target range.
+Extract the archive locally and use its `bin` directory.
+
 Copy the two programs into one local directory such as `C:\Tools\git-offline\bin`.
 `git-offline.exe` handles commands. Git calls `git-remote-offline.exe` automatically
 for `offline::` URLs. In PowerShell, check both paths and the command list.

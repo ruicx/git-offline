@@ -101,8 +101,8 @@ static FILE* OpenScratch() {
   DWORD n = GetTempPathW(MAX_PATH, dir);
   if (!n || n >= MAX_PATH || !GetTempFileNameW(dir, L"gof", 0, path))
     return nullptr;
-  FILE* file = _wfopen(path, L"w+bD");
-  if (!file) DeleteFileW(path);
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, path, L"w+bD") != 0) DeleteFileW(path);
   return file;
 #else
   return std::tmpfile();

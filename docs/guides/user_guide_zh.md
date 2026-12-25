@@ -8,6 +8,16 @@
 
 ## 1. 两端各安装一次
 
+两端选择同一版本，按各自主机的系统和 CPU 架构下载。建议使用 Git 2.33 或更新版本。Linux 下在目标机运行 `uname -m`、`getconf GNU_LIBC_VERSION` 和 `git --version` 确认环境。
+
+| 目标机 | 压缩包后缀 |
+| --- | --- |
+| Windows x64 | `windows-x86_64.zip` |
+| Linux x64 | `linux-x86_64.tar.gz` |
+| Linux ARM64（包括 aarch64 的昇腾 910B 主机） | `linux-aarch64.tar.gz` |
+
+Linux 包面向 glibc 2.31 及以上的发行版，静态链接 C++ 和 GCC 运行库，无需 NPU 驱动。更早的 glibc 和 musl 系统不在支持范围内。解压到本地，使用其中的 `bin` 目录。
+
 把程序复制到本机，例如 `C:\Tools\git-offline\bin`。若只收到两个程序，放进同一目录即可。
 
 | Windows 文件 | 用途 |
