@@ -6,7 +6,7 @@ Install Git on both machines. No source checkout or compiler is needed.
 **Readers can skip from section 1 to section 3.** Never initialize the medium
 or enable writes on the receiving side.
 
-This prototype publishes fast-forward updates from local `main` in a complete
+This prototype publishes fast-forward updates from local branches in a complete
 SHA-1 working repository, including pinned submodules. Practice with a disposable
 directory first. The format is experimental. Real discs, power loss and OS-level
 write protection have not been validated. Use matching binaries and keep backups.
@@ -110,7 +110,8 @@ export GIT_CONFIG_GLOBAL="$(mktemp)"
 git config --global offline.allowWrite true
 ```
 
-Initialize once per new medium. Skip initialization if `git-offline/` already
+Initialize once per new medium. `media init` creates the target directory and
+any missing parents. Skip initialization if `git-offline/` already
 exists. Add the remote once per project.
 
 ```powershell
@@ -122,8 +123,20 @@ git remote add disc offline::E:/infra/demo
 ### Each publication
 
 In a new shell repeat the PATH and temporary writer settings. Check that all
-reachable history is cleared for transfer. Uncommitted files, other branch
-refs, separate weights and external Git LFS objects are excluded.
+reachable history is cleared for transfer. Uncommitted files, separate weights
+and external Git LFS objects are excluded.
+
+- `git offline push disc` publishes the current branch. With detached HEAD, name
+  a local branch explicitly, as in `git offline push disc dev`, or use `--all`.
+- Preview all local branches with `git offline push disc --all --dry-run`.
+  Review temporary branches too. Run `git offline push disc --all` or native
+  `git push disc --all` to publish. Tags and remote-tracking refs are excluded.
+  Deleting a local branch leaves the published branch intact.
+- Selected branches share one incremental bundle and their pinned dependencies.
+  Both push commands collect dependencies recursively at each selected tip
+  by default. The explicit `--tips-only` option keeps this behavior.
+- Upgrade both programs on both machines before writing. New readers accept
+  legacy single-branch media. Old readers cannot interpret new publications.
 
 ```powershell
 git log -1 --oneline main
@@ -144,11 +157,13 @@ Look for `Verified` and check that the listed commit matches `git rev-parse main
 An unchanged publication reports `Everything up-to-date`. Wait for the system
 to finish writing and safely eject any disc. Verify again on the reader.
 
-- Default coverage includes historical submodule pins, even deleted ones.
-  Supply missing local objects. If only the published tree needs to work,
-  add `--tips-only` to both preview and push. Main history remains available,
-  but old dependencies may be missing. Repeat the enhanced push without
-  this option after preparing the missing dependencies.
+- The main repository retains full reachable history. Older commits may lack
+  dependencies. Shallow submodules retain the available ancestry of each pin
+  and its shallow boundaries. Every current pin must still exist locally.
+- To cover historical dependencies, including deleted submodules, add
+  `--full-history` to preview and push. Supply complete local histories first.
+  You can repeat `git offline push disc main --full-history` after deepening
+  dependencies even if the branch has not moved. Omit `--tips-only` in this mode.
 - Set an optional limit with `git config --global offline.maxPushSize 100M`.
   After review, `--allow-large` overrides only this limit. Write permission
   and available space are still checked.
@@ -194,7 +209,13 @@ git offline pull disc main
 
 ### Choose one update strategy
 
-The source is `main` on the medium. Integration affects the **current local
+Clones check out the first publication's default branch (`main` if present,
+otherwise the first branch in Git refname order). Run `git fetch disc` and
+`git branch -r` to refresh and list remote-tracking branches without switching.
+Use `origin` for a fresh clone. To integrate another source branch, run
+`git offline pull disc dev`. Omitting the pull branch still selects `main`.
+
+In the examples below the source is `main` on the medium. Integration affects the **current local
 branch**. Substitute `origin` for `disc` after a fresh offline clone.
 
 | Situation | Command |
@@ -220,5 +241,5 @@ after integration. No changes are automatically pushed to the internal remote.
 | Multiple offline remotes | Specify `--from disc`. With just one, run `git offline submodule update`. |
 
 Submodules use detached HEAD at the indexed commits. Run the standalone update
-after switching versions manually. Multi-branch publication, standalone
+after switching versions manually. Standalone
 dependency addresses, snapshots and automatic repair remain unsupported.

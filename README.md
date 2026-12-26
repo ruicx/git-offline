@@ -73,12 +73,15 @@ export GIT_CONFIG_GLOBAL="$(mktemp)"
 git config --global offline.allowWrite true
 ```
 
-Initialize each new medium once and add the `disc` remote once per repository:
+Initialize each new medium once. `media init` creates the target directory and
+any missing parents. Add the `disc` remote once per repository.
 
 ```sh
 git offline media init D:/transfer
 git remote add disc offline::D:/transfer/infra/demo
 ```
+
+Use `git offline push disc` for the current branch or `git offline push disc dev` for a named branch. To publish all local branches, preview with `git offline push disc --all --dry-run`, then run `git offline push disc --all`. This excludes tags and remote-tracking refs. Upgrade both executables on both machines before publishing to an older medium.
 
 For each publication, check capacity and preview the payload locally, then push and verify before handing over the medium (run only one writer at a time):
 
@@ -118,12 +121,13 @@ git offline media list D:/transfer
 
 Omit `--rebase` for fast-forward only, or use `--no-rebase` to allow a merge. Submodules update only after the main repository integrates cleanly.
 
-See the [binary user guide](docs/guides/user_guide.md) for `SHA256SUMS` verification, `offline.maxPushSize` / `--allow-large`, `--tips-only`, standalone `submodule update`, conflict handling and troubleshooting.
+See the [binary user guide](docs/guides/user_guide.md) for `SHA256SUMS` verification, `offline.maxPushSize` / `--allow-large`, `--full-history`, standalone `submodule update`, conflict handling and troubleshooting.
 
 ## Limitations
 
-- Publishes fast-forward updates on `main` only; multi-branch publication, standalone submodule URLs and independent snapshots are not yet supported.
-- Requires complete SHA-1 repositories; shallow sources, uncommitted changes and external Git LFS objects are excluded.
+- Supports branch creation and fast-forward updates. Tags, branch deletion, standalone submodule URLs and independent snapshots remain unsupported.
+- The main SHA-1 repository must be complete. Both push commands include its full reachable history and recursively collect submodules at branch tips by default. Shallow submodules retain their available history and boundaries.
+- Use `git offline push disc main --full-history` for historical dependencies. This requires complete dependency histories. Uncommitted changes and external Git LFS objects are excluded.
 - `media verify` checks bundle integrity and prerequisites, but does not authenticate publishers or repair damage.
 - Submodules check out as detached HEADs at indexed commits.
 

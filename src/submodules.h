@@ -12,10 +12,11 @@
 namespace git_offline {
 /** @brief A verified immutable bundle awaiting publication. */
 struct PinBundle {
-  std::string tip;             ///< Exact commit required by the parent.
-  std::string base;            ///< Optional previous pin.
-  std::string digest;          ///< Git blob ID of the bundle.
-  std::filesystem::path file;  ///< Owned by the caller's staging directory.
+  std::string tip;                ///< Exact commit required by the parent.
+  std::string base;               ///< Optional previous pin.
+  std::string digest;             ///< Git blob ID of the bundle.
+  std::filesystem::path file;     ///< Staged or published bundle path.
+  std::set<std::string> shallow;  ///< Reachable shallow roots in this bundle.
 };
 
 /** @brief Collect new gitlinks from a revision range into local staging.

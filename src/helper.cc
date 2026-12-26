@@ -1,8 +1,9 @@
 /** @file helper.cc
- * @brief Git remote helper for a single main branch.
+ * @brief Git remote helper for offline branch batches.
  */
 #include <filesystem>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -10,11 +11,26 @@
 #include "media.h"
 
 namespace {
-/** @brief Require one operation per batch until multi-ref support is ready. */
-void EndBatch() {
-  std::string line;
-  if (!std::getline(std::cin, line) || !line.empty())
-    throw std::runtime_error("Expected a single main branch");
+/** @brief Gather a complete batch before importing or publishing anything. */
+std::set<std::string> Batch(std::string line, bool push) {
+  std::set<std::string> values;
+  do {
+    if (push) {
+      const auto colon = line.find(':');
+      if (line.rfind("push refs/heads/", 0) != 0 ||
+          colon == std::string::npos ||
+          line.substr(5, colon - 5) != line.substr(colon + 1))
+        throw std::runtime_error("Expected same-name branch push");
+      values.insert(line.substr(colon + 1));
+    } else {
+      if (line.rfind("fetch ", 0) != 0)
+        throw std::runtime_error("Expected fetch request");
+      values.insert(line.substr(6, line.find(' ', 6) - 6));
+    }
+    if (!std::getline(std::cin, line))
+      throw std::runtime_error("Incomplete request batch");
+  } while (!line.empty());
+  return values;
 }
 
 /** @brief Dispatch protocol messages with all diagnostics on stderr. */
@@ -32,22 +48,20 @@ void Serve(const std::filesystem::path& url) {
         std::cout << "unsupported\n";
       }
     } else if (line == "list" || line == "list for-push") {
-      auto tip = git_offline::Head(url);
-      if (!tip.empty())
-        std::cout << tip << " refs/heads/main\n@refs/heads/main HEAD\n";
+      auto branches = git_offline::Advertise(url);
+      for (const auto& [ref, tip] : branches.refs)
+        std::cout << tip << " " << ref << '\n';
+      if (!branches.head.empty())
+        std::cout << "@" << branches.head << " HEAD\n";
       std::cout << '\n';
     } else if (line.rfind("fetch ", 0) == 0) {
-      std::string next;
-      while (std::getline(std::cin, next) && next == line) {
-      }
-      if (!std::cin || !next.empty())
-        throw std::runtime_error("Expected only main in fetch batch");
-      git_offline::Fetch(url, line.substr(6, line.find(' ', 6) - 6));
+      git_offline::Fetch(url, Batch(line, false));
       std::cout << '\n';
-    } else if (line == "push refs/heads/main:refs/heads/main") {
-      EndBatch();
-      git_offline::Publish(url, preview);
-      std::cout << "ok refs/heads/main\n\n";
+    } else if (line.rfind("push ", 0) == 0) {
+      auto refs = Batch(line, true);
+      git_offline::Publish(url, refs, preview);
+      for (const auto& ref : refs) std::cout << "ok " << ref << '\n';
+      std::cout << '\n';
     } else {
       throw std::runtime_error("Unsupported helper request: " + line);
     }

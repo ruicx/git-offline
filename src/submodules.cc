@@ -5,6 +5,7 @@
 #include "submodules.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <random>
 #include <set>
@@ -69,10 +70,29 @@ std::string PinRef(const std::string& base) {
   return base.empty() ? "refs/heads/pin" : "refs/heads/pin-" + base;
 }
 
-/** @brief Find a completed copy by its pinned object ID. */
+/** @brief Include boundary IDs in the hashed bundle without creating reader
+ * refs. */
+std::string BoundaryRef(const std::string& oid) {
+  return "refs/heads/shallow/" + oid;
+}
+
+/** @brief Decode only the pin and explicit shallow boundary references. */
+bool Matches(const std::string& heads, const PinBundle& pin) {
+  std::set<std::string> expected{pin.tip + " " + PinRef(pin.base)};
+  for (const auto& oid : pin.shallow)
+    expected.insert(oid + " " + BoundaryRef(oid));
+  std::istringstream lines(heads);
+  std::string line;
+  while (std::getline(lines, line))
+    if (!expected.erase(line)) return false;
+  return expected.empty();
+}
+
+/** @brief Prefer a complete copy after a publisher deepens a shallow source. */
 PinBundle Lookup(const fs::path& root, const std::string& tip) {
   if (!IsOid(tip)) throw std::runtime_error("Invalid pin " + tip);
   const auto dir = Child(root, "pins/" + tip);
+  PinBundle fallback;
   if (!fs::exists(dir)) return {};
   for (const auto& entry : fs::directory_iterator(dir)) {
     const auto file = entry.path();
@@ -81,20 +101,54 @@ PinBundle Lookup(const fs::path& root, const std::string& tip) {
     if (!IsOid(stem) ||
         Git({"hash-object", "--no-filters", file.generic_u8string()}) != stem)
       continue;
-    const auto head = Git({"bundle", "list-heads", file.generic_u8string()});
-    const auto prefix = tip + " " + PinRef("");
-    if (head == prefix) return {tip, "", stem, file};
-    if (head.rfind(prefix + "-", 0) == 0 &&
-        IsOid(head.substr(prefix.size() + 1)))
-      return {tip, head.substr(prefix.size() + 1), stem, file};
+    const auto heads = Git({"bundle", "list-heads", file.generic_u8string()});
+    PinBundle pin{tip, "", stem, file, {}};
+    const auto prefix = tip + " " + PinRef("") + "-";
+    if (heads.rfind(prefix, 0) == 0 && IsOid(heads.substr(prefix.size())))
+      pin.base = heads.substr(prefix.size());
+    std::istringstream lines(heads);
+    std::string line;
+    while (std::getline(lines, line)) {
+      auto oid = line.substr(0, 40);
+      if (IsOid(oid) && line == oid + " " + BoundaryRef(oid))
+        pin.shallow.insert(oid);
+    }
+    if (!Matches(heads, pin)) continue;
+    if (pin.shallow.empty()) return pin;
+    fallback = pin;
   }
-  return {};
+  return fallback;
+}
+
+/** @brief Locate shallow metadata even for gitfiles or linked worktrees. */
+fs::path ShallowPath(const fs::path& repo) {
+  return fs::u8path(Store(
+      repo, {"rev-parse", "--path-format=absolute", "--git-path", "shallow"}));
+}
+
+/** @brief Restrict the source's shallow metadata to roots reachable from the
+ * pin. */
+std::set<std::string> Boundaries(const fs::path& repo, const std::string& tip) {
+  std::set<std::string> roots;
+  if (Store(repo, {"rev-parse", "--is-shallow-repository"}) == "false")
+    return roots;
+  std::ifstream shallow(ShallowPath(repo));
+  if (!shallow) throw std::runtime_error("Cannot read shallow boundaries");
+  std::set<std::string> known;
+  std::string oid;
+  while (shallow >> oid) known.insert(oid);
+  std::istringstream reachable(
+      Store(repo, {"rev-list", "--max-parents=0", tip, "--"}));
+  while (reachable >> oid)
+    if (known.count(oid)) roots.insert(oid);
+  return roots;
 }
 
 /** @brief Pack a detached pin through a scratch ref without modifying the
  * source. */
 PinBundle Pack(const fs::path& source, const fs::path& stage,
-               const std::string& tip, const std::string& base) {
+               const std::string& tip, const std::string& base,
+               const std::set<std::string>& roots) {
   const auto scratch = stage / tip;
   const auto bundle = stage / (tip + ".bundle");
   Store(scratch, {"init", "--quiet", "--bare", "--template="});
@@ -108,14 +162,25 @@ PinBundle Pack(const fs::path& source, const fs::path& stage,
   alternates.close();
   if (!alternates)
     throw std::runtime_error("Cannot prepare local object store");
+  if (!roots.empty()) {
+    std::ofstream shallow;
+    shallow.exceptions(std::ios::failbit | std::ios::badbit);
+    shallow.open(scratch / "shallow", std::ios::binary);
+    for (const auto& oid : roots) shallow << oid << '\n';
+    shallow.close();
+  }
   Store(scratch, {"update-ref", PinRef(base), tip});
   std::vector<std::string> args = {"bundle", "create",
                                    bundle.generic_u8string(), PinRef(base)};
   if (!base.empty()) args.push_back("^" + base);
+  for (const auto& oid : roots) {
+    Store(scratch, {"update-ref", BoundaryRef(oid), oid});
+    args.push_back(BoundaryRef(oid));
+  }
   Store(scratch, args);
   return {tip, base,
           Git({"hash-object", "--no-filters", bundle.generic_u8string()}),
-          bundle};
+          bundle, roots};
 }
 
 /** @brief Walk changed gitlinks in parent order, including removed historical
@@ -150,7 +215,7 @@ void Collect(const fs::path& root, const fs::path& stage, const fs::path& repo,
     if (to != "160000" || seen.count(tip)) continue;
     const auto local = Child(tree, path);
     try {
-      const bool exists = !Lookup(root, tip).file.empty();
+      const auto existing = Lookup(root, tip);
       if (tips_only && !previous.empty()) {
         const auto entry = Store(repo, {"--literal-pathspecs", "ls-tree", "-z",
                                         previous, "--", path});
@@ -163,19 +228,93 @@ void Collect(const fs::path& root, const fs::path& stage, const fs::path& repo,
       }
       if (!fs::exists(child) || !Has(child, tip))
         throw std::runtime_error("Missing pinned commit");
-      if (Store(child, {"rev-parse", "--is-shallow-repository"}) != "false")
-        throw std::runtime_error("Shallow dependency requires full history");
+      const auto roots = Boundaries(child, tip);
+      if (!tips_only && !roots.empty())
+        throw std::runtime_error(
+            "--full-history requires a complete dependency");
       std::string base;
-      if ((tips_only || from == ":160000") && old != tip && Has(child, old) &&
-          (seen.count(old) || !Lookup(root, old).file.empty()) &&
-          !Store(child, {"rev-list", "--max-count=1", tip, "^" + old}).empty())
-        base = old;
-      Collect(root, stage, child, local, base, tip, seen, pins, tips_only);
-      if (!exists) pins.push_back(Pack(child, stage, tip, base));
+      if (roots.empty() && (tips_only || from == ":160000") && old != tip &&
+          Has(child, old)) {
+        const auto prior = Lookup(root, old);
+        if (((!prior.file.empty() && prior.shallow.empty()) ||
+             (!tips_only && seen.count(old))) &&
+            !Store(child, {"rev-list", "--max-count=1", tip, "^" + old})
+                 .empty())
+          base = old;
+      }
+      // A complete object pack alone does not prove historical dependency
+      // coverage.
+      Collect(root, stage, child, local,
+              tips_only || seen.count(base) ? base : "", tip, seen, pins,
+              tips_only);
+      if (existing.file.empty() || (!existing.shallow.empty() && roots.empty()))
+        pins.push_back(Pack(child, stage, tip, base, roots));
       seen.insert(tip);
     } catch (const std::exception& error) {
       throw std::runtime_error(path + " @ " + tip + ": " + error.what());
     }
+  }
+}
+
+/** @brief Keep local history when the reader already has a boundary's parents.
+ */
+bool MissingParent(const fs::path& repo, const std::string& oid) {
+  std::istringstream commit(Store(repo, {"cat-file", "commit", oid}));
+  std::string line;
+  while (std::getline(commit, line) && !line.empty())
+    if (line.rfind("parent ", 0) == 0 && !Has(repo, line.substr(7)))
+      return true;
+  return false;
+}
+
+/** @brief Merge imported boundaries under Git's shallow lock, preserving other
+ * tips. */
+void UpdateShallow(const fs::path& repo, const std::set<std::string>& incoming,
+                   const std::set<std::string>& previous) {
+  if (incoming.empty() && previous.empty()) return;
+  const auto path = ShallowPath(repo);
+  auto lock = path;
+  lock += ".lock";
+#ifdef _WIN32
+  FILE* file = nullptr;
+  _wfopen_s(&file, lock.c_str(), L"wbx");
+#else
+  FILE* file = std::fopen(lock.c_str(), "wbx");
+#endif
+  if (!file) throw std::runtime_error("Cannot lock shallow metadata");
+  try {
+    std::set<std::string> roots;
+    if (fs::exists(path)) {
+      std::ifstream current(path);
+      std::string oid;
+      while (current >> oid) {
+        if (!IsOid(oid)) throw std::runtime_error("Invalid shallow boundary");
+        roots.insert(oid);
+      }
+      if (!current.eof())
+        throw std::runtime_error("Cannot read shallow metadata");
+    }
+    for (const auto& oid : previous)
+      if (!MissingParent(repo, oid)) roots.erase(oid);
+    for (const auto& oid : incoming)
+      if (MissingParent(repo, oid)) roots.insert(oid);
+    for (const auto& oid : roots)
+      if (std::fprintf(file, "%s\n", oid.c_str()) < 0)
+        throw std::runtime_error("Cannot write shallow metadata");
+    const auto result = std::fclose(file);
+    file = nullptr;
+    if (result != 0) throw std::runtime_error("Cannot save shallow metadata");
+    if (roots.empty()) {
+      fs::remove(path);
+      fs::remove(lock);
+    } else {
+      fs::rename(lock, path);
+    }
+  } catch (...) {
+    if (file) std::fclose(file);
+    std::error_code ec;
+    fs::remove(lock, ec);
+    throw;
   }
 }
 
@@ -186,20 +325,37 @@ void Import(const fs::path& root, const fs::path& repo,
   std::vector<PinBundle> chain;
   std::set<std::string> visited;
   std::string tip = target;
-  while (!tip.empty() && !Has(repo, tip)) {
+  std::set<std::string> previous;
+  if (Has(repo, target)) {
+    try {
+      Store(repo, {"rev-list", "--objects", "--quiet", target, "--"});
+      previous = Boundaries(repo, target);
+      if (previous.empty()) return;
+    } catch (const std::runtime_error&) {
+      // Retry an interrupted import that installed objects before its
+      // boundaries.
+    }
+  }
+  while (!tip.empty()) {
+    if (tip != target && Has(repo, tip)) break;
     if (!visited.insert(tip).second)
       throw std::runtime_error("Cyclic pin prerequisites");
     auto pin = Lookup(root, tip);
+    if (!previous.empty() && tip == target &&
+        (pin.file.empty() || !pin.shallow.empty()))
+      return;
     if (pin.file.empty())
       throw std::runtime_error("Missing dependency bundle " + tip);
     tip = pin.base;
     chain.push_back(pin);
   }
   for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-    if (Store(repo, {"bundle", "unbundle", it->file.generic_u8string()}) !=
-        it->tip + " " + PinRef(it->base))
+    if (!Matches(
+            Store(repo, {"bundle", "unbundle", it->file.generic_u8string()}),
+            *it))
       throw std::runtime_error("Unexpected dependency object " + it->tip);
   }
+  if (!chain.empty()) UpdateShallow(repo, chain.front().shallow, previous);
   Store(repo, {"rev-list", "--objects", "--quiet", target, "--"});
 }
 

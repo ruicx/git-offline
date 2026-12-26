@@ -38,7 +38,11 @@ endforeach()
 
 # Exercise the downloaded installation without the producer's build tree
 get_filename_component(source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-foreach(test IN ITEMS roundtrip history recovery submodules)
+foreach(
+  test
+  IN
+  ITEMS roundtrip history recovery submodules branches
+)
   execute_process(
     COMMAND
       "${CMAKE_COMMAND}" "-DBIN=${BIN}" -DGIT=git -P

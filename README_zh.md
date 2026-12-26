@@ -73,12 +73,14 @@ export GIT_CONFIG_GLOBAL="$(mktemp)"
 git config --global offline.allowWrite true
 ```
 
-每张新介质初始化一次，每个工作仓库添加一次 `disc` 远端：
+每张新介质初始化一次。`media init` 会自动创建缺失的目标目录及其父目录。每个工作仓库添加一次 `disc` 远端。
 
 ```sh
 git offline media init D:/transfer
 git remote add disc offline::D:/transfer/infra/demo
 ```
+
+用 `git offline push disc` 发布当前分支，用 `git offline push disc dev` 指定分支。发布全部本地分支前，先用 `git offline push disc --all --dry-run` 预览，再执行 `git offline push disc --all`。标签和远程跟踪引用不在发布范围内。向旧介质追加发布前，请先在两端升级两个程序。
 
 每次发布先在本机检查容量并预览包大小，确认后再写入并校验（同一时间只允许一个写入进程）：
 
@@ -118,12 +120,13 @@ git offline media list D:/transfer
 
 省略 `--rebase` 时仅允许快进，使用 `--no-rebase` 可合并。主仓库集成成功后才更新子模块。
 
-完整的 `SHA256SUMS` 校验、`offline.maxPushSize` / `--allow-large`、`--tips-only`、单独更新子模块、冲突处理与故障排查见[二进制版使用指南](docs/guides/user_guide_zh.md)。
+完整的 `SHA256SUMS` 校验、`offline.maxPushSize` / `--allow-large`、`--full-history`、单独更新子模块、冲突处理与故障排查见[二进制版使用指南](docs/guides/user_guide_zh.md)。
 
 ## 当前限制
 
-- 仅支持 `main` 分支快进发布；暂不支持多分支发布、独立子模块地址或独立快照。
-- 源仓库需为完整的 SHA-1 仓库；不支持浅克隆，未提交改动和外部 Git LFS 对象不会随包传输。
+- 支持创建分支和快进更新。暂不支持标签、分支删除、独立子模块地址或独立快照。
+- 主仓库需为完整的 SHA-1 仓库。两种推送命令均保留主仓库完整可达历史，默认递归收集各分支发布点的子模块，保留浅子模块的已有历史和浅边界。
+- 需要历史依赖时执行 `git offline push disc main --full-history`，子模块需补齐历史。未提交改动和外部 Git LFS 对象不会随包传输。
 - `media verify` 仅校验包完整性与依赖链，不能认证发布者或自动修复损坏。
 - 子模块按父仓库索引固定提交检出，处于分离 HEAD 状态。
 

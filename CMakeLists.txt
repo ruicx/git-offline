@@ -50,7 +50,11 @@ install(
 include(CTest)
 if(BUILD_TESTING)
   find_package(Git REQUIRED)
-  foreach(scenario IN ITEMS roundtrip submodules history recovery)
+  foreach(
+    scenario
+    IN
+    ITEMS roundtrip submodules history recovery branches
+  )
     add_test(
       NAME media.${scenario}
       COMMAND
